@@ -175,3 +175,171 @@ describe('translateWeathercode()', () => {
 		expect(translateWeathercode(82).descr).toBe("Violent showers");
 	});
 });
+
+function createMockElement() {
+	const store = {};
+	return {
+		data: jest.fn(function(key, value) {
+			if (arguments.length === 1) {
+				return store[key];
+			}
+			store[key] = value;
+		}),
+		html: jest.fn(),
+		css: jest.fn()
+	};
+}
+
+function createSelectorMock($feeds, $spinner) {
+	const selectorMock = jest.fn((selector) => {
+		if (selector === 'ul#feeds') {
+			return $feeds;
+		}
+		if (selector === 'ul#spinner') {
+			return $spinner;
+		}
+		return createMockElement();
+	});
+	selectorMock.ajax = jest.fn();
+	selectorMock.each = jest.fn();
+	return selectorMock;
+}
+
+describe('updateContent()', () => {
+	let originalJQuery;
+	let originalFeedData;
+	let originalSettings;
+	let $feeds;
+	let $spinner;
+
+	beforeEach(() => {
+		originalJQuery = global.$;
+		originalFeedData = feedData;
+		originalSettings = settings;
+		$feeds = createMockElement();
+		$spinner = createMockElement();
+		global.$ = createSelectorMock($feeds, $spinner);
+		/* eslint-disable-next-line no-global-assign */
+		settings = { updateInitiated: 1000 };
+	});
+
+	afterEach(() => {
+		global.$ = originalJQuery;
+		/* eslint-disable-next-line no-global-assign */
+		feedData = originalFeedData;
+		/* eslint-disable-next-line no-global-assign */
+		settings = originalSettings;
+	});
+
+	test('renders sorted items, caches HTML via data(), and does not mutate feedData', () => {
+		const oldItem = { icon: 'slashdot.svg', timestamp: 500, link: 'https://example.com/old', value: 'Old' };
+		const newItem = { icon: 'reddit.png', timestamp: 2000, link: 'https://example.com/new', value: 'New' };
+		/* eslint-disable-next-line no-global-assign */
+		feedData = [oldItem, newItem];
+
+		updateContent();
+
+		const expectedHtml =
+			"<li class='newitem'><img src='icons/reddit.png' width='16' height='16' alt='' />&nbsp;<a href='https://example.com/new'>New</a></li>" +
+			"<li class='olditem'><img src='icons/slashdot.svg' width='16' height='16' alt='' />&nbsp;<a href='https://example.com/old'>Old</a></li>";
+
+		expect(feedData).toEqual([oldItem, newItem]);
+		expect($feeds.html).toHaveBeenCalledTimes(1);
+		expect($feeds.html).toHaveBeenCalledWith(expectedHtml);
+		expect($feeds.data).toHaveBeenCalledWith('feedHtml', expectedHtml);
+		expect($spinner.css).toHaveBeenCalledWith('display', 'none');
+		expect($feeds.css).toHaveBeenCalledWith('display', 'inherit');
+	});
+
+	test('skips DOM html update when feed content is unchanged', () => {
+		/* eslint-disable-next-line no-global-assign */
+		feedData = [
+			{ icon: 'reddit.png', timestamp: 2000, link: 'https://example.com/new', value: 'New' }
+		];
+
+		updateContent();
+		updateContent();
+
+		expect($feeds.html).toHaveBeenCalledTimes(1);
+		expect($feeds.data.mock.calls.filter(call => call.length === 2)).toHaveLength(1);
+		expect($spinner.css).toHaveBeenCalledTimes(2);
+		expect($feeds.css).toHaveBeenCalledTimes(2);
+	});
+
+	test('updates DOM html and cached data when feed content changes', () => {
+		/* eslint-disable-next-line no-global-assign */
+		feedData = [
+			{ icon: 'reddit.png', timestamp: 2000, link: 'https://example.com/first', value: 'First' }
+		];
+
+		updateContent();
+
+		feedData.push({ icon: 'slashdot.svg', timestamp: 3000, link: 'https://example.com/second', value: 'Second' });
+		updateContent();
+
+		const expectedUpdatedHtml =
+			"<li class='newitem'><img src='icons/slashdot.svg' width='16' height='16' alt='' />&nbsp;<a href='https://example.com/second'>Second</a></li>" +
+			"<li class='newitem'><img src='icons/reddit.png' width='16' height='16' alt='' />&nbsp;<a href='https://example.com/first'>First</a></li>";
+
+		expect($feeds.html).toHaveBeenCalledTimes(2);
+		expect($feeds.html).toHaveBeenLastCalledWith(expectedUpdatedHtml);
+		expect($feeds.data('feedHtml')).toBe(expectedUpdatedHtml);
+	});
+});
+
+describe('loadFeeds()', () => {
+	let originalJQuery;
+	let originalFeedData;
+	let originalSettings;
+	let $feeds;
+	let $spinner;
+
+	beforeEach(() => {
+		jest.useFakeTimers();
+		originalJQuery = global.$;
+		originalFeedData = feedData;
+		originalSettings = settings;
+		$feeds = createMockElement();
+		$spinner = createMockElement();
+		global.$ = createSelectorMock($feeds, $spinner);
+		/* eslint-disable-next-line no-global-assign */
+		settings = { data: {}, updateTimestamp: jest.fn() };
+	});
+
+	afterEach(() => {
+		jest.clearAllTimers();
+		jest.useRealTimers();
+		global.$ = originalJQuery;
+		/* eslint-disable-next-line no-global-assign */
+		feedData = originalFeedData;
+		/* eslint-disable-next-line no-global-assign */
+		settings = originalSettings;
+	});
+
+	test('hides feeds and shows spinner on initial load when feedHtml is not cached', () => {
+		/* eslint-disable-next-line no-global-assign */
+		feedData = [
+			{ icon: 'reddit.png', timestamp: 500, link: 'https://example.com/stale', value: 'Stale' }
+		];
+
+		loadFeeds();
+
+		expect(feedData).toHaveLength(0);
+		expect($feeds.css).toHaveBeenCalledWith('display', 'none');
+		expect($spinner.css).toHaveBeenCalledWith('display', 'inherit');
+	});
+
+	test('keeps feeds visible and does not show spinner on refresh when feedHtml is cached', () => {
+		$feeds.data('feedHtml', "<li class='olditem'>cached</li>");
+		/* eslint-disable-next-line no-global-assign */
+		feedData = [
+			{ icon: 'reddit.png', timestamp: 500, link: 'https://example.com/stale', value: 'Stale' }
+		];
+
+		loadFeeds();
+
+		expect(feedData).toHaveLength(0);
+		expect($feeds.css).not.toHaveBeenCalled();
+		expect($spinner.css).not.toHaveBeenCalled();
+	});
+});
