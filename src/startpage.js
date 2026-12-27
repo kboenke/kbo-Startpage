@@ -67,8 +67,11 @@ function loadLinks(){
 function loadFeeds(){
 	// Clear existing data
 	feedData.length = 0;
-	$("ul#feeds").css("display", "none");
-	$("ul#spinner").css("display", "inherit");
+	var $feeds = $("ul#feeds");
+	if($feeds.data("feedHtml") === undefined){
+		$feeds.css("display", "none");
+		$("ul#spinner").css("display", "inherit");
+	}
 	
 	// Get data
 	if(settings.data.FeedBluesky)		loadBluesky();
@@ -93,7 +96,7 @@ function loadFeeds(){
 /* To be called after data has been retrieved */
 function updateContent(){
 	// Copy data to avoid race-conditions
-	var _data = feedData;
+	var _data = feedData.slice();
 	
 	// Sort items
 	do{
@@ -117,10 +120,14 @@ function updateContent(){
 		output += String.format(html, cssClass, _data[i]['icon'], _data[i]['link'], _data[i]['value']);
 	}
 	
-	// Inject into page
-	$("ul#feeds").html(output);
+	// Inject into page only when content changed
+	var $feeds = $("ul#feeds");
+	if($feeds.data("feedHtml") !== output){
+		$feeds.html(output);
+		$feeds.data("feedHtml", output);
+	}
 	$("ul#spinner").css("display", "none");
-	$("ul#feeds").css("display", "inherit");
+	$feeds.css("display", "inherit");
 }
 
 
