@@ -65,28 +65,40 @@ function loadLinks(){
 
 /* Invoked by Initialize */
 function loadFeeds(){
+	if(!navigator.onLine) return;
+
 	// Clear existing data
 	feedData.length = 0;
 	$("ul#feeds").css("display", "none");
 	$("ul#spinner").css("display", "inherit");
 	
-	// Get data
-	if(settings.data.FeedBluesky)		loadBluesky();
-	if(settings.data.FeedReddit)		loadReddit();
-	if(settings.data.FeedSlashdot)		loadSlashdot();
-	if(settings.data.FeedTagesschau)	loadTagesschau();
-	if(settings.data.FeedEasternsun)	loadEasternsun();
-	if(settings.data.FeedFedora)		loadFedora();
-	if(settings.data.FeedPlanetDebian)	loadPlanetDebian();
-	if(settings.data.FeedWowhead)		loadWowhead();
-	if(settings.data.FeedConnections)	loadConnections();
-	if(settings.data.FeedZunder)		loadZunder();
+	// A network connection alone does not mean any feed reached us. Keep
+	// this callback local so a late response belongs to its own refresh.
+	const startedAt = Date.now();
+	let scheduled = false;
+	function feedLoaded(){
+		updateContent();
+		if(scheduled || !navigator.onLine) return;
+		scheduled = true;
+		// Keep the ten-second grace period measured from the start of the refresh.
+		setTimeout(function(){
+			if(navigator.onLine && startedAt > settings.meta.lastUpdate){
+				settings.updateTimestamp(startedAt);
+			}
+		}, Math.max(0, startedAt + 10000 - Date.now()));
+	}
 
-	// Update timestamp only after 10 seconds, to avoid "throwing updates away"
-	var _delay = 10*1000;
-	setTimeout(function(){
-		settings.updateTimestamp(Date.now() - _delay);
-	}, _delay);
+	// Get data
+	if(settings.data.FeedBluesky)		loadBluesky(feedLoaded);
+	if(settings.data.FeedReddit)		loadReddit(feedLoaded);
+	if(settings.data.FeedSlashdot)		loadSlashdot(feedLoaded);
+	if(settings.data.FeedTagesschau)	loadTagesschau(feedLoaded);
+	if(settings.data.FeedEasternsun)	loadEasternsun(feedLoaded);
+	if(settings.data.FeedFedora)		loadFedora(feedLoaded);
+	if(settings.data.FeedPlanetDebian)	loadPlanetDebian(feedLoaded);
+	if(settings.data.FeedWowhead)		loadWowhead(feedLoaded);
+	if(settings.data.FeedConnections)	loadConnections(feedLoaded);
+	if(settings.data.FeedZunder)		loadZunder(feedLoaded);
 }
 
 
@@ -194,7 +206,7 @@ function loadWeather(){
 	});
 }
 
-function loadBluesky(){
+function loadBluesky(feedLoaded){
 	// Sanity Check
 	if(!settings.data.FeedBlueskyIdentifier || settings.data.FeedBlueskyIdentifier.length < 3
 	|| !settings.data.FeedBlueskyPassword || settings.data.FeedBlueskyPassword.length < 8
@@ -235,14 +247,14 @@ function loadBluesky(){
 							value: $("<div>").html(post.post.record.text).text()
 						});
 					});
-					updateContent();
+					feedLoaded();
 				}
 			});
 		}
 	});
 }
 
-function loadReddit(){
+function loadReddit(feedLoaded){
 	// Sanity Check
 	if(!settings.data.FeedRedditUrl || settings.data.FeedRedditUrl.length < 10){
 		console.log("Reddit Feed URL not set!");
@@ -261,13 +273,13 @@ function loadReddit(){
 					value: thread.data.title
 				});
 			});
-			updateContent();
+			feedLoaded();
 		},
 		error: function(data){ console.log(data); }
 	});
 }
 
-function loadSlashdot(){
+function loadSlashdot(feedLoaded){
 	parseRSS("https://rss.slashdot.org/Slashdot/slashdotMain", function(slashdotData) {
 		$.each(slashdotData, function(i, entry){
 			feedData.push({
@@ -277,11 +289,11 @@ function loadSlashdot(){
 				value: entry.title
 			});
 		});
-		updateContent();
+		feedLoaded();
 	});
 }
 
-function loadTagesschau(){
+function loadTagesschau(feedLoaded){
 	parseRSS("https://www.tagesschau.de/xml/rss2", function(tagesschauData) {
 		$.each(tagesschauData, function(i, entry){
 			feedData.push({
@@ -291,11 +303,11 @@ function loadTagesschau(){
 				value: entry.title
 			});
 		});
-		updateContent();
+		feedLoaded();
 	});
 }
 
-function loadEasternsun(){
+function loadEasternsun(feedLoaded){
 	parseRSS("http://easternsun.de/forum/app.php/feed", function(easternsunData) {
 		$.each(easternsunData, function(i, post){
 			var _title = (post.title).substring((post.title).indexOf("•")+2, (post.title).length);
@@ -306,11 +318,11 @@ function loadEasternsun(){
 				value: _title
 			});
 		});
-		updateContent();
+		feedLoaded();
 	});
 }
 
-function loadFedora(){
+function loadFedora(feedLoaded){
 	parseRSS("https://fedoramagazine.org/feed/", function(fedoraData) {
 		$.each(fedoraData, function(i, post){
 			feedData.push({
@@ -320,11 +332,11 @@ function loadFedora(){
 				value: post.title
 			});
 		});
-		updateContent();
+		feedLoaded();
 	});
 }
 
-function loadPlanetDebian(){
+function loadPlanetDebian(feedLoaded){
 	parseRSS("https://planet.debian.org/atom.xml", function(planetDebianData) {
 		$.each(planetDebianData, function(i, post){
 			feedData.push({
@@ -334,11 +346,11 @@ function loadPlanetDebian(){
 				value: post.title
 			});
 		});
-		updateContent();
+		feedLoaded();
 	});
 }
 
-function loadWowhead(){
+function loadWowhead(feedLoaded){
 	parseRSS("https://www.wowhead.com/news/rss/all", function(wowheadData) {
 		$.each(wowheadData, function(i, post){
 			feedData.push({
@@ -348,11 +360,11 @@ function loadWowhead(){
 				value: post.title
 			});
 		});
-		updateContent();
+		feedLoaded();
 	});
 }
 
-function loadConnections(){
+function loadConnections(feedLoaded){
 	$.ajax({
 		dataType:	"json",
 		url:		"https://connect.bosch.com/connections/opensocial/basic/rest/activitystreams/@me/@all/@all?shortStrings=true&rollup=true&format=json",
@@ -365,13 +377,13 @@ function loadConnections(){
 					value: $("<div>").html(item.connections.plainTitle).text()
 				});
 			});
-			updateContent();
+			feedLoaded();
 		},
 		error: function(data){ console.log(data); }
 	});
 }
 
-function loadZunder(){
+function loadZunder(feedLoaded){
 	$.ajax({
 		dataType:	"json",
 		url:		"https://inside-ws.bosch.com/bgnnewsservice/en/articles/?sortField=creationDate&sortOrder=DESC&articlesFilter=ONLY_NEWS_ARTICLES&size=18",
@@ -384,7 +396,7 @@ function loadZunder(){
 					value: item.headline
 				});
 			});
-			updateContent();
+			feedLoaded();
 		},
 		error: function(data){ console.log(data); }
 	});
@@ -397,9 +409,13 @@ function loadZunder(){
 
 function parseRSS(url, callback) {
 	fetch(url)
-		.then(response => response.text())
+		.then(response => {
+			if(!response.ok) throw new Error("Feed request failed: " + response.status);
+			return response.text();
+		})
 		.then(text => {
 			var data = new DOMParser().parseFromString(text, "text/xml");
+			if(data.querySelector("parsererror")) throw new Error("Invalid feed XML");
 			var _data = new Array();
 			$(["entry", "item", "post"]).each(function(_, key){
 				$(data).find(key).each(function(_, item){
